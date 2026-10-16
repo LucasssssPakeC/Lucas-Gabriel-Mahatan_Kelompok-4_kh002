@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "826057550874",
+    "project_id": "test-pemmob-week4",
+    "storage_bucket": "test-pemmob-week4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:826057550874:android:7f15fec937482211e835a3",
+        "android_client_info": {
+          "package_name": "com.example.tugas_week_4"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDcH-ZS0NSdwfeDHgQ_E6mAizzEkhvwafc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
