@@ -2,13 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
-// File ini dibuat oleh `flutterfire configure` (konfigurasi Firebase praktikum sebelumnya).
 import 'firebase_options.dart';
 
-// ===== Ketentuan berdasarkan data mahasiswa =====
-// Nama : Lucas Gabriel Mahatan -> inisial nama depan = L
-// NIM  : 20240801012           -> dua angka terakhir = 12, digit terakhir 2 (genap)
-//                                 -> Kode Barang berupa bilangan bulat (int)
 const String inisialNama = 'L';
 const String duaAngkaTerakhirNim = '12';
 const int minDigitKode = 6;
