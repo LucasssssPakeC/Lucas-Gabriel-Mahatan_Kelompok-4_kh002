@@ -1,0 +1,15 @@
+{
+  "@@locale": "id",
+  "labEquipmentLending": "Peminjaman Alat Laboratorium",
+  "borrowItem": "Ajukan Peminjaman",
+  "delete": "Hapus",
+  "equipmentName": "Nama Alat",
+  "borrowerName": "Nama Peminjam",
+  "loanStatus": "Status Peminjaman",
+  "borrowed": "Dipinjam",
+  "returned": "Dikembalikan",
+  "location": "Lokasi",
+  "darkMode": "Mode Gelap",
+  "enterEquipmentName": "Masukkan nama alat",
+  "enterBorrowerName": "Masukkan nama peminjam"
+}
