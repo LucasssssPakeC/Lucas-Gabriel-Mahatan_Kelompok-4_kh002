@@ -1,0 +1,15 @@
+{
+  "@@locale": "en",
+  "labEquipmentLending": "Lab Equipment Lending",
+  "borrowItem": "Borrow Item",
+  "delete": "Delete",
+  "equipmentName": "Equipment Name",
+  "borrowerName": "Borrower Name",
+  "loanStatus": "Loan Status",
+  "borrowed": "Borrowed",
+  "returned": "Returned",
+  "location": "Location",
+  "darkMode": "Dark Mode",
+  "enterEquipmentName": "Enter equipment name",
+  "enterBorrowerName": "Enter borrower name"
+}

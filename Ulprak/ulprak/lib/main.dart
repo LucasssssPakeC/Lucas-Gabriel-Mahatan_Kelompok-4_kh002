@@ -1,24 +1,33 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 
-import 'lab_loan.dart';
 import 'l10n/app_localizations.dart';
+import 'lab_loan.dart';
 
 const _nim = '20240801012';
 const _nimSuffix = '012';
 const _campusLatitude = -6.1754;
 const _campusLongitude = 106.8272;
 
-void main() => runApp(const MyApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb) {
+    await Firebase.initializeApp();
+  }
+  runApp(const MyApp(enableFirebase: !kIsWeb));
+}
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.enableFirebase = false});
+
+  final bool enableFirebase;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -57,6 +66,7 @@ class _MyAppState extends State<MyApp> {
       ),
       themeMode: _themeMode,
       home: LabLendingHome(
+        enableFirebase: widget.enableFirebase,
         themeMode: _themeMode,
         onThemeChanged: (dark) => setState(() {
           _themeMode = dark ? ThemeMode.dark : ThemeMode.light;
@@ -71,12 +81,14 @@ class _MyAppState extends State<MyApp> {
 class LabLendingHome extends StatefulWidget {
   const LabLendingHome({
     super.key,
+    this.enableFirebase = false,
     required this.themeMode,
     required this.onThemeChanged,
     required this.locale,
     required this.onLocaleChanged,
   });
 
+  final bool enableFirebase;
   final ThemeMode themeMode;
   final ValueChanged<bool> onThemeChanged;
   final Locale locale;
@@ -91,40 +103,56 @@ class _LabLendingHomeState extends State<LabLendingHome> {
   bool _loading = false;
   List<LabLoan> _loans = [];
 
+  CollectionReference get _loansCollection =>
+      FirebaseFirestore.instance.collection('lab_loans');
+
   @override
   void initState() {
     super.initState();
     _loadLoans();
   }
 
-  Future<File> get _storageFile async {
-    final directory = await getApplicationDocumentsDirectory();
-    return File('${directory.path}${Platform.pathSeparator}lab_loans.json');
+  LabLoan _loanFromMap(Map<String, dynamic> data) {
+    final normalized = <String, dynamic>{
+      ...data,
+      'title': data['equipmentName'] ?? data['title'] ?? '',
+      'equipmentName': data['equipmentName'] ?? data['title'] ?? '',
+    };
+    return LabLoan.fromJson(normalized);
   }
 
-  Future<void> _saveLoans() async {
-    final file = await _storageFile;
-    await file.writeAsString(
-      jsonEncode(_loans.map((loan) => loan.toJson()).toList()),
-    );
+  Future<void> _saveLoanToFirestore(LabLoan loan) async {
+    if (!widget.enableFirebase) return;
+    await _loansCollection.doc(loan.id.toString()).set(loan.toJson());
+  }
+
+  Future<void> _saveAllLoansToFirestore(List<LabLoan> items) async {
+    if (!widget.enableFirebase) return;
+    for (final loan in items) {
+      await _loansCollection.doc(loan.id.toString()).set(loan.toJson());
+    }
   }
 
   Future<void> _loadLoans() async {
     setState(() => _loading = true);
     try {
-      final file = await _storageFile;
-      if (await file.exists()) {
-        final content = await file.readAsString();
-        if (content.isNotEmpty) {
-          final json = jsonDecode(content) as List<dynamic>;
+      if (widget.enableFirebase) {
+        final snapshot = await _loansCollection.get();
+        if (snapshot.docs.isNotEmpty) {
           setState(() {
-            _loans = json
-                .map((item) => LabLoan.fromJson(item as Map<String, dynamic>))
+            _loans = snapshot.docs
+                .map((doc) => _loanFromMap(doc.data() as Map<String, dynamic>))
                 .toList();
           });
         }
       }
-      if (_loans.isEmpty) await _fetchLoans();
+      if (_loans.isEmpty) {
+        await _fetchLoans();
+      }
+    } catch (_) {
+      if (_loans.isEmpty) {
+        await _fetchLoans();
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -139,44 +167,42 @@ class _LabLendingHomeState extends State<LabLendingHome> {
           .timeout(const Duration(seconds: 12));
       if (response.statusCode == 200) {
         final json = jsonDecode(response.body) as List<dynamic>;
-        setState(() {
-          _loans = json
-              .take(5)
-              .map((item) => LabLoan.fromJson(item as Map<String, dynamic>))
-              .toList();
-        });
-        await _saveLoans();
+        final fetched = json
+            .take(5)
+            .map((item) => LabLoan.fromJson(item as Map<String, dynamic>))
+            .toList();
+        setState(() => _loans = fetched);
+        await _saveAllLoansToFirestore(fetched);
       }
     } catch (_) {
-      setState(() {
-        _loans = const [
-          LabLoan(
-            id: 1,
-            equipmentName: 'Router Mikrotik',
-            borrowerName: 'Mahasiswa Lab 1',
-            isReturned: false,
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-          ),
-          LabLoan(
-            id: 2,
-            equipmentName: 'Projector',
-            borrowerName: 'Mahasiswa Lab 2',
-            isReturned: false,
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-          ),
-          LabLoan(
-            id: 3,
-            equipmentName: 'Oscilloscope',
-            borrowerName: 'Mahasiswa Lab 3',
-            isReturned: true,
-            latitude: _campusLatitude,
-            longitude: _campusLongitude,
-          ),
-        ];
-      });
-      await _saveLoans();
+      const fallback = [
+        LabLoan(
+          id: 1,
+          equipmentName: 'Router Mikrotik',
+          borrowerName: 'Mahasiswa Lab 1',
+          isReturned: false,
+          latitude: _campusLatitude,
+          longitude: _campusLongitude,
+        ),
+        LabLoan(
+          id: 2,
+          equipmentName: 'Projector',
+          borrowerName: 'Mahasiswa Lab 2',
+          isReturned: false,
+          latitude: _campusLatitude,
+          longitude: _campusLongitude,
+        ),
+        LabLoan(
+          id: 3,
+          equipmentName: 'Oscilloscope',
+          borrowerName: 'Mahasiswa Lab 3',
+          isReturned: true,
+          latitude: _campusLatitude,
+          longitude: _campusLongitude,
+        ),
+      ];
+      setState(() => _loans = List<LabLoan>.from(fallback));
+      await _saveAllLoansToFirestore(fallback);
     }
   }
 
@@ -197,42 +223,31 @@ class _LabLendingHomeState extends State<LabLendingHome> {
       'body': 'Catatan peminjaman NIM $_nim',
       'userId': 1,
     };
-    LabLoan loan;
     try {
-      final response = await http
+      await http
           .post(
             Uri.parse('https://jsonplaceholder.typicode.com/albums'),
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 12));
-      final id = response.statusCode >= 200 && response.statusCode < 300
-          ? (jsonDecode(response.body)['id'] as int? ??
-                DateTime.now().millisecondsSinceEpoch)
-          : DateTime.now().millisecondsSinceEpoch;
-      loan = LabLoan(
-        id: id,
-        equipmentName: equipmentName,
-        borrowerName: borrowerName,
-        isReturned: false,
-        latitude: latitude,
-        longitude: longitude,
-      );
-    } catch (_) {
-      loan = LabLoan(
-        id: DateTime.now().millisecondsSinceEpoch,
-        equipmentName: equipmentName,
-        borrowerName: borrowerName,
-        isReturned: false,
-        latitude: latitude,
-        longitude: longitude,
-      );
-    }
+    } catch (_) {}
+
+    final loan = LabLoan(
+      id: DateTime.now().millisecondsSinceEpoch,
+      equipmentName: equipmentName,
+      borrowerName: borrowerName,
+      isReturned: false,
+      latitude: latitude,
+      longitude: longitude,
+    );
+
+    await _saveLoanToFirestore(loan);
+    if (!mounted) return;
     setState(() {
       _loans.insert(0, loan);
       _loading = false;
     });
-    await _saveLoans();
   }
 
   Future<void> _deleteLoan(LabLoan loan) async {
@@ -243,18 +258,22 @@ class _LabLendingHomeState extends State<LabLendingHome> {
           )
           .timeout(const Duration(seconds: 8));
     } catch (_) {}
+    if (widget.enableFirebase) {
+      await _loansCollection.doc(loan.id.toString()).delete();
+    }
+    if (!mounted) return;
     setState(() => _loans.removeWhere((item) => item.id == loan.id));
-    await _saveLoans();
   }
 
-  void _updateStatus(LabLoan loan) {
+  Future<void> _updateStatus(LabLoan loan) async {
+    final updated = loan.copyWith(isReturned: !loan.isReturned);
     setState(() {
       final index = _loans.indexWhere((item) => item.id == loan.id);
       if (index >= 0) {
-        _loans[index] = loan.copyWith(isReturned: !loan.isReturned);
+        _loans[index] = updated;
       }
     });
-    _saveLoans();
+    await _saveLoanToFirestore(updated);
   }
 
   Future<Position?> _getLocation() async {
@@ -278,9 +297,7 @@ class _LabLendingHomeState extends State<LabLendingHome> {
         builder: (_) => LoanDetailPage(
           loan: loan,
           onStatusChanged: () => _updateStatus(loan),
-          onDelete: () async {
-            await _deleteLoan(loan);
-          },
+          onDelete: () => _deleteLoan(loan),
         ),
       ),
     );
@@ -294,6 +311,7 @@ class _LabLendingHomeState extends State<LabLendingHome> {
       LoansPage(
         loans: _loans,
         loading: _loading,
+        onBorrowTap: () => setState(() => _selectedIndex = 2),
         onDelete: _deleteLoan,
         onOpenDetail: _openDetail,
         onRefresh: _fetchLoans,
@@ -388,6 +406,7 @@ class LoansPage extends StatelessWidget {
     super.key,
     required this.loans,
     required this.loading,
+    required this.onBorrowTap,
     required this.onDelete,
     required this.onOpenDetail,
     required this.onRefresh,
@@ -395,6 +414,7 @@ class LoansPage extends StatelessWidget {
 
   final List<LabLoan> loans;
   final bool loading;
+  final VoidCallback onBorrowTap;
   final ValueChanged<LabLoan> onDelete;
   final ValueChanged<LabLoan> onOpenDetail;
   final Future<void> Function() onRefresh;
@@ -408,7 +428,7 @@ class LoansPage extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: [
           FilledButton.icon(
-            onPressed: () {},
+            onPressed: onBorrowTap,
             icon: const Icon(Icons.add),
             label: Text(l10n.borrowItem),
           ),
@@ -460,8 +480,7 @@ class AddLoanPage extends StatefulWidget {
     required String borrowerName,
     required double latitude,
     required double longitude,
-  })
-  onSubmit;
+  }) onSubmit;
   final VoidCallback onAdded;
 
   @override
@@ -551,9 +570,11 @@ class _AddLoanPageState extends State<AddLoanPage> {
                       longitude: _longitude,
                     );
                     if (!context.mounted) return;
+                    _equipmentController.clear();
+                    _borrowerController.clear();
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Loan submitted successfully'),
+                        content: Text('Loan submitted & synced to Firebase'),
                       ),
                     );
                     widget.onAdded();
@@ -585,29 +606,30 @@ class LoanDetailListPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return loans.isEmpty
-        ? const Center(child: Text('No loans'))
-        : ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: loans.length,
-            itemBuilder: (context, index) {
-              final loan = loans[index];
-              return Card(
-                child: ListTile(
-                  leading: const Icon(Icons.science),
-                  title: Text(loan.equipmentName),
-                  subtitle: Text(
-                    '${loan.borrowerName}\n${loan.latitude}, ${loan.longitude}',
-                  ),
-                  onTap: () => onOpenDetail(loan),
-                ),
-              );
-            },
-          );
+    if (loans.isEmpty) {
+      return const Center(child: Text('No loans'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: loans.length,
+      itemBuilder: (context, index) {
+        final loan = loans[index];
+        return Card(
+          child: ListTile(
+            leading: const Icon(Icons.science),
+            title: Text(loan.equipmentName),
+            subtitle: Text(
+              '${loan.borrowerName}\n${loan.latitude}, ${loan.longitude}',
+            ),
+            onTap: () => onOpenDetail(loan),
+          ),
+        );
+      },
+    );
   }
 }
 
-class LoanDetailPage extends StatelessWidget {
+class LoanDetailPage extends StatefulWidget {
   const LoanDetailPage({
     super.key,
     required this.loan,
@@ -616,8 +638,21 @@ class LoanDetailPage extends StatelessWidget {
   });
 
   final LabLoan loan;
-  final VoidCallback onStatusChanged;
+  final Future<void> Function() onStatusChanged;
   final Future<void> Function() onDelete;
+
+  @override
+  State<LoanDetailPage> createState() => _LoanDetailPageState();
+}
+
+class _LoanDetailPageState extends State<LoanDetailPage> {
+  late bool _isReturned;
+
+  @override
+  void initState() {
+    super.initState();
+    _isReturned = widget.loan.isReturned;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -634,24 +669,33 @@ class LoanDetailPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  loan.equipmentName,
+                  widget.loan.equipmentName,
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 12),
-                Text('${l10n.borrowerName}: ${loan.borrowerName}'),
-                Text('${l10n.location}: ${loan.latitude}, ${loan.longitude}'),
+                Text('${l10n.borrowerName}: ${widget.loan.borrowerName}'),
                 Text(
-                  '${l10n.loanStatus}: ${loan.isReturned ? l10n.returned : l10n.borrowed}',
+                  '${l10n.location}: ${widget.loan.latitude}, ${widget.loan.longitude}',
+                ),
+                Text(
+                  '${l10n.loanStatus}: ${_isReturned ? l10n.returned : l10n.borrowed}',
                 ),
                 const SizedBox(height: 20),
                 FilledButton(
-                  onPressed: onStatusChanged,
-                  child: Text(loan.isReturned ? l10n.borrowed : l10n.returned),
+                  onPressed: () async {
+                    await widget.onStatusChanged();
+                    if (!context.mounted) return;
+                    setState(() => _isReturned = !_isReturned);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Status updated')),
+                    );
+                  },
+                  child: Text(_isReturned ? l10n.borrowed : l10n.returned),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    await onDelete();
+                    await widget.onDelete();
                     if (context.mounted) Navigator.of(context).pop();
                   },
                   icon: const Icon(Icons.delete),

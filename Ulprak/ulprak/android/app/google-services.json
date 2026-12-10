@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "327280449468",
+    "project_id": "ulprak-pemmob-lucas-bd5b0",
+    "storage_bucket": "ulprak-pemmob-lucas-bd5b0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:327280449468:android:4b05619a4a62ae5d2d3db9",
+        "android_client_info": {
+          "package_name": "com.example.ulprak"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCtukk7YJYCMYpfp717um_rThfmjih_JLo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
